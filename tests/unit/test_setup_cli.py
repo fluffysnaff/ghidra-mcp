@@ -735,6 +735,20 @@ def test_cmd_preflight_maven_missing_java_returns_1(tmp_path, monkeypatch):
     assert result == 1
 
 
+def test_cmd_preflight_maven_rejects_unsupported_java(tmp_path, monkeypatch):
+    from tools.setup import cli
+
+    monkeypatch.setattr(cli, "detect_repo_root", lambda: tmp_path)
+    monkeypatch.setattr(cli, "_get_backend", lambda: "maven")
+    monkeypatch.setattr(cli, "_load_repo_env", lambda root: {})
+    monkeypatch.setattr(cli, "find_repo_python", lambda root: Path("python"))
+    monkeypatch.setattr(cli, "find_maven_command", lambda: Path("/usr/bin/mvn"))
+    monkeypatch.setattr(cli, "ensure_maven_java_supported", lambda command: False)
+
+    result = cli.cmd_preflight(_args())
+    assert result == 1
+
+
 def test_cmd_preflight_maven_passes_without_ghidra_path(tmp_path, monkeypatch):
     from tools.setup import cli
     from tools.setup.versioning import VersionInfo

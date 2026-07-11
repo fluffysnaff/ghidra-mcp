@@ -7,6 +7,54 @@ import sys
 from pathlib import Path
 
 
+REQUIRED_JAVA_MAJOR = 21
+
+
+def parse_java_major(version_output: str) -> int | None:
+    """Extract the Java major version from `java -version` or `mvn -version`."""
+    patterns = (
+        r'(?i)\b(?:openjdk|java)\s+version\s+"?([0-9][^"\s,]*)',
+        r'(?i)\bJava version:\s*([0-9][^\s,]*)',
+    )
+    for pattern in patterns:
+        match = re.search(pattern, version_output)
+        if not match:
+            continue
+        raw = match.group(1)
+        try:
+            parts = raw.split(".")
+            return int(parts[1] if parts[0] == "1" and len(parts) > 1 else parts[0])
+        except ValueError:
+            return None
+    return None
+
+
+def ensure_maven_java_supported(maven_command: Path) -> bool:
+    completed = subprocess.run(
+        [str(maven_command), "-version"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    output = f"{getattr(completed, 'stdout', '')}\n{getattr(completed, 'stderr', '')}"
+    major = parse_java_major(output)
+    if major is None:
+        return True
+    if major >= REQUIRED_JAVA_MAJOR:
+        return True
+
+    print(
+        f"Java {REQUIRED_JAVA_MAJOR}+ is required to build ghidra-mcp; "
+        f"Maven is running on Java {major}.",
+        file=sys.stderr,
+    )
+    print(
+        "Set JAVA_HOME to a JDK 21 install and put %JAVA_HOME%\\bin first on PATH.",
+        file=sys.stderr,
+    )
+    return False
+
+
 # ---------------------------------------------------------------------------
 # Gradle
 # ---------------------------------------------------------------------------
@@ -142,10 +190,13 @@ def find_maven_command() -> Path:
 
 
 def run_maven(repo_root: Path, goals: list[str], dry_run: bool = False) -> int:
-    command = [str(find_maven_command()), *goals]
+    maven_command = find_maven_command()
+    command = [str(maven_command), *goals]
     if dry_run:
         print("DRY RUN:", " ".join(command))
         return 0
+    if not ensure_maven_java_supported(maven_command):
+        return 1
 
     completed = subprocess.run(command, cwd=repo_root, check=False)
     return completed.returncode
